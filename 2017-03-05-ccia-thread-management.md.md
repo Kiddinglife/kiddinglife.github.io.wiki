@@ -101,8 +101,13 @@ thread; it isn’t associated with any thread. This means that you can call
 join() only once for a given thread; once you’ve called join(), the std::thread
 object is no longer joinable, and joinable() will return false.
 
-
-### 2.1.3 Waiting in exceptional circumstances 特殊情况下的等待
+#### 2.1.2.1 特殊情况下的等待  Waiting in exceptional circumstances
+如前所述，需要对一个还未销毁的 std::thread 对象使用join()或detach()。如果想要分离一
+个线程，可以在线程启动后，直接使用detach()进行分离。如果打算等待对应线程，则需要细
+心挑选调用join()的位置。当在线程运行之后产生异常，在join()调用之前抛出，就意味着很这
+次调用会被跳过.   
+you need to ensure that you’ve called either join() or detach() before a std::thread object is destroyed. If you’re detaching a thread, you can usually call detach() immediately after the thread has been started, so this isn’t a
+problem. But if you’re intending to wait for the thread, you need to pick carefully the place in the code where you call join(). This means that the call to join() is liable to be skipped if an exception is thrown after the thread has been started but before the call to join().
 ```c++
 struct func; 
 void f()
@@ -149,3 +154,123 @@ void f()
    do_something_in_current_thread();
 }
 ```
+
+### 2.1.3 后台运行线程 Running threads in the background
+如果线程分离，那么就不可能有 std::thread 对象能引用它，分离线程
+的确在后台运行，所以分离线程不能被加入. C++运行库保证，当线程退出时，
+相关资源的能够正确回收，后台线程的归属和控制C++运行库都会处理.  
+if a thread becomes detached, it isn’t possible to obtain a
+std::thread object that references it, so it can no longer be joined. Detached threads
+truly run in the background; ownership and control are passed over to the C++ Runtime
+Library, which ensures that the resources associated with the thread are correctly
+reclaimed when the thread exits.
+
+这种线程的特点就是长时间运行；线程的生命周期可能会从某一个应用起始到结束，可能会在后台监视文件系统，还有可能对缓存进行清理，亦或对数据结构进行优化.  
+Such threads are typically long-running; they may well run for almost the entire lifetime of
+the application, performing a background task such as monitoring the filesystem,
+clearing unused entries out of object caches, or optimizing data structures.
+
+如果不是后台线程，但是若能确定该线程什么时候结束，或者是"发后即忘"(fire andforget)的任务的也可以使用detached线程。
+At the other extreme, it may make sense to use a detached thread where there’s another
+mechanism for identifying when the thread has completed or where the thread is
+used for a “fire and forget” task.
+```c++        
+void edit_document(std::string const& filename)
+{
+   open_document_and_display_gui(filename);
+   while(!done_editing())
+   {
+   user_command cmd=get_user_input();
+   if(cmd.type==open_new_document)
+   {
+      std::string const new_name=get_filename_from_user();
+      std::thread t(edit_document,new_name); // 1
+      t.detach(); // 2
+   }
+   else
+   {
+      process_user_input(cmd);
+   }
+}
+}
+``` 
+
+## 2.2 向线程函数传递参数 Passing arguments to a thread function 
+需要注意的是，默认参数要拷贝到线程独立内存中，即使参数是引用的形式。  
+it’s important to bear in mind that by default the arguments are copied into internal
+storage, where they can be accessed by the newly created thread of execution,
+even if the corresponding parameter in the function is expecting a reference。
+```c++ 
+void f(int i, std::string const& s);
+std::thread t(f, 3, "hello");
+```
+代码创建了一个调用f(3, "hello")的线程。注意，函数f需要一个 std::string 对象作为第二个
+参数，但这里使用的是字符串的字面值，也就是 char const * 类型。之后，在线程的上下文
+中完成字面值向 std::string 对象的转化。需要特别要注意，当指向动态变量的指针作为参数
+传递给线程的情况，代码如下：  
+This creates a new thread of execution associated with t, which calls f(3,”hello”).
+Note that even though f takes a std::string as the second parameter, the string literal
+is passed as a char const* and converted to a std::string only in the context of
+the new thread. This is particularly important when the argument supplied is a
+pointer to an automatic variable, as follows:  
+```c++        
+void f(int i,std::string const& s);
+void oops(int some_param)
+{
+char buffer[1024]; // 1
+sprintf(buffer, "%i",some_param);
+std::thread t(f,3,buffer); // 2
+t.detach();
+}
+```
+这种情况下，buffer②是一个指针变量，指向本地变量，通过std::thread对象构造函数copy到thread内部成员中②。然而，函数有很大的可能，会在thread将字面值转化成 std::string 对象之前崩溃(oops)，从而导致线程的一些未定义行为。解决方案就是将字面值转化为 std::string 对象，然后传递给thread，从而拷贝buffer到thread中去.   
+In this case, it’s the pointer to the local variable buffer B that’s passed through to the
+new thread c, and there’s a significant chance that the function oops will exit before
+the buffer has been converted to a std::string on the new thread, thus leading to
+undefined behavior. The solution is to cast to std::string before passing the buffer
+to the std::thread constructor.
+```c++        
+void f(int i,std::string const& s);
+void not_oops(int some_param)
+{
+char buffer[1024];
+sprintf(buffer,"%i",some_param);
+// 使用std::string，避免悬垂指针 Using std::string avoids dangling pointer
+std::thread t(f,3,std::string(buffer)); 
+// poesudo code in constructor of thread
+// std::string internal_str = std::string(buffer); // value-copy
+t.detach();
+}
+```
+不过，也有相反的情况：你想要的就是引用拷贝 而非默认的值拷贝，你需要更新你传递的引用，例如：    
+It’s also possible to get the reverse scenario: the object is copied, and what you
+wanted was a reference. This might happen if the thread is updating a data structure
+that’s passed in by reference, for example:
+```c++   
+void update_data_for_widget(widget_id w,widget_data& data); // 1
+void oops_again(widget_id w)
+{
+   widget_data data;
+   std::thread t(update_data_for_widget,w,data); // 2
+   display_status();
+   t.join();
+   process_widget_data(data); // 3
+}
+```
+当线程调用
+update_data_for_widget函数时，传递给函数的参数是data变量内部拷贝的引用，而非数据本
+身的引用。因此，当线程结束时，内部拷贝数据将会在数据更新阶段被销毁，且 process_widget_data将会接收到没有修改的data变量③。
+使用 std::bind ，就可以解决这个问题，使用 std::ref 将参数转换成引用的形式。这种情况下，可将线程的调用，改成以下形式：  
+Consequently, when the
+thread finishes, these updates will be discarded as the internal copies of the supplied arguments are destroyed, and process_widget_data will be passed an unchanged data d rather than a correctly updated version. you need to wrap the arguments that really need to be references in std::ref. In this case, if you change the thread invocation to：
+```c++
+std::thread t(update_data_for_widget,w,std::ref(data));
+```
+
+## 2.3 转移线程所有权
+//TODO
+
+
+
+
+
