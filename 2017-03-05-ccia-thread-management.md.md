@@ -267,9 +267,199 @@ thread finishes, these updates will be discarded as the internal copies of the s
 std::thread t(update_data_for_widget,w,std::ref(data));
 ```
 
-## 2.3 转移线程所有权
-//TODO
+## 2.3 Transferring ownership of a thread 转移线程所有权
+假设要写一个函数，该函数会创建一个运行在后台的新线程， 并且会返回该线程的所有权给函数调用者；
+或完全与之相反：创建一个线程，并将所有权通过参数传递给另外一个函数，并且在该函数作用域内join该线程。
+总之，新线程的所有权都需要转移。 明执行线程的所有权可以在 std::thread 实例中移动，下面将展示一个例
+子。例子中，创建了两个执行线程，并且在 std::thread 实例之间(t1,t2和t3)转移所有权：   
+the ownership of a particular thread of execution can be moved between std::thread instances, as in the following example. The example 26 CHAPTER 2 Managing threads shows the creation of two threads of execution and the transfer of ownership of those threads among three std::thread instances, t1, t2, and t3:
+```c++ 
+void some_function();
+void some_other_function();
 
+/* 1 a new thread is started and associated with t1. */
+std::thread t1(some_function);
+
+/* 2
+ * ownership is then transferred over to t2 when t2 is constructed, 
+ * by invoking std::move() to explicitly move ownership. 
+ * At this point, t1 no longer has an associated thread of execution; 
+ * the thread running some_function is now associated with t2.
+ */
+std::thread t2=std::move(t1);
+
+/* 3
+ * Then, a new thread is started and associated with a temporary std::thread
+ * object d. The subsequent transfer of ownership into t1 doesn’t require a call to std::
+ * move() to explicitly move ownership, because the owner is a temporary object—moving
+ * from temporaries is automatic and implicit.
+ */
+t1=std::thread(some_other_function); 
+
+/* 4
+ * t3 is default constructed e, which means that it’s created without any associated
+ * thread of execution. Ownership of the thread currently associated with t2 is transferred
+ * into t3 f, again with an explicit call to std::move(), because t2 is a named object. After
+ * all these moves, t1 is associated with the thread running some_other_function, t2 has no
+ * associated thread, and t3 is associated with the thread running some_function.
+ */
+std::thread t3; 
+t3=std::move(t2); 
+
+/* 5
+ * The final move g transfers ownership of the thread running some_function back
+ * to t1 where it started. But in this case t1 already had an associated thread (which was
+ * running some_other_function), so std::terminate() is called to terminate the
+ * program. This is done for consistency with the std::thread destructor. You saw in
+ * section 2.1.1 that you must explicitly wait for a thread to complete or detach it before
+ * destruction, and the same applies to assignment: you can’t just “drop” a thread by
+ * assigning a new value to the std::thread object that manages it.
+ */
+t1=std::move(t3); // 赋值操作将使程序崩溃 This assignment will terminate program!
+```
+The move support in std::thread means that ownership can readily be transferred out of a function:
+```c++
+// 函数返回 std::thread 对象 Returning a std::thread from a function
+std::thread f()
+{
+   void some_function();
+   return std::thread(some_function);
+}
+std::thread g()
+{
+   void some_other_function(int);
+   std::thread t(some_other_function,42);
+   return t;
+}
+```
+
+Likewise, if ownership should be transferred into a function, it can just accept an
+instance of std::thread by value as one of the parameters, as shown here:
+```c++
+// 传递 std::thread 对象到函数 pass in a std::thread to a function
+void f(std::thread t);
+void g()
+{
+void some_function();
+// tempory thread instance and use std::move implicitely
+f(std::thread(some_function));
+std::thread t(some_function);
+// named thread instance t and so has to use std::move explicitely
+f(std::move(t));
+}
+```
+
+```c++
+class scoped_thread
+{
+std::thread t;
+public:
+explicit scoped_thread(std::thread t_): // 1
+t(std::move(t_))
+{
+if(!t.joinable()) // 2
+throw std::logic_error(“No thread”);
+}
+~scoped_thread()
+{
+t.join(); // 3
+}
+scoped_thread(scoped_thread const&)=delete;
+scoped_thread& operator=(scoped_thread const&)=delete;
+};
+struct func; 
+void f()
+{
+int some_local_state;
+scoped_thread t(std::thread(func(some_local_state))); // 4
+do_something_in_current_thread();
+}
+```
+
+std::thread 对象的容器，如果这个容器是移动敏感的(比如，标准中的 std::vector<> )，那么移动操作同样适用于这些容器.  
+The move support in std::thread also allows for containers of std::thread objects, if those containers are move aware (like the updated std::vector<>).
+```c++
+void do_work(unsigned id);
+void f()
+{
+std::vector<std::thread> threads;
+for(unsigned i=0; i < 20; ++i)
+{
+threads.push_back(std::thread(do_work,i)); // 产生线程 spawn threads
+}
+std::for_each(threads.begin(),threads.end(),
+std::mem_fn(&std::thread::join)); // 对每个线程调用join() call join on each thread
+}
+```
+
+## 2.4 运行时决定线程数量
+将 std::thread 放入 std::vector 是向线程自动化管理迈出的第一步：并非为这些线程创建独
+立的变量，并且将他们直接加入，可以把它们当做一个组。创建一组线程(数量在运行时确定)，可使得这一步迈的更大.  
+Putting std::thread objects in a std::vector is a step toward automating the management of those threads. You can take this a step further by creating a dynamic number of threads determined at runtime.
+```c++
+template<typename Iterator,typename T>
+struct accumulate_block
+{
+void operator()(Iterator first,Iterator last,T& result)
+{
+result=std::accumulate(first,last,result);
+}
+};
+template<typename Iterator,typename T>
+T parallel_accumulate(Iterator first,Iterator last,T init)
+{
+unsigned long const length=std::distance(first,last);
+if(!length) // 1
+return init;
+unsigned long const min_per_thread=25;
+unsigned long const max_threads=
+(length+min_per_thread-1)/min_per_thread; // 2
+unsigned long const hardware_threads=
+std::thread::hardware_concurrency();
+unsigned long const num_threads= // 3
+std::min(hardware_threads != 0 ? hardware_threads : 2, max_threads);
+unsigned long const block_size=length/num_threads; // 4
+std::vector<T> results(num_threads);
+std::vector<std::thread> threads(num_threads-1); // 5
+Iterator block_start=first;
+for(unsigned long i=0; i < (num_threads-1); ++i)
+{
+Iterator block_end=block_start;
+std::advance(block_end,block_size); // 6
+threads[i]=std::thread( // 7
+accumulate_block<Iterator,T>(),
+block_start,block_end,std::ref(results[i]));
+block_start=block_end; // 8
+}
+accumulate_block<Iterator,T>()(
+block_start,last,results[num_threads-1]); // 9
+std::for_each(threads.begin(),threads.end(),
+std::mem_fn(&std::thread::join)); // 10
+return std::accumulate(results.begin(),results.end(),init); // 11
+}
+```
+
+## 2.5 识别线程 Identifying 
+First, the identifier for a thread can be obtained from its associated std::thread object by calling the get_id() member function. returns a defaultconstructed std::thread::id object, which indicates “no any thread.”.  
+线程标识类型是 std::thread::id ，可以通过两种方式进行检索。第一种，可以通过调用 std::thread 对象的成员函数 get_id() 来直接获取。如果 std::thread 对象没有与任何执行线程相关联， get_id() 将返回 std::thread::type 默认构造值，这个值表示“没有线程”。第二种，当前线程中调用 std::this_thread::get_id().
+
+threadsstd::thread::id 类型对象提供相当丰富的对比操作；比如，提供为不同的值进行排序. 标准库也提供 std::hash<std::thread::id> 容器，所以 std::thread::id 也可以作为无序容器的键值。
+```c++
+std::thread::id master_thread;
+void some_core_part_of_algorithm()
+{
+if(std::this_thread::get_id()==master_thread)
+{
+do_master_thread_work();
+}
+do_common_work();
+}
+```
+std::thread::id 可以作为一个线程的通用标识符，当标识符只与语义相关(比如，数组的索
+引)时，就需要想其他办法了（例如之前例子中只用循环中的index作为线程的标识）。  
+The idea is that std::thread::id will suffice as a generic identifier for a thread in
+most circumstances; it’s only if the identifier has semantic meaning associated with it
+(such as being an index into an array) that alternatives should be necessary.
 
 
 
