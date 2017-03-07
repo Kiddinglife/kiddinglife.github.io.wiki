@@ -101,15 +101,13 @@ Obviously,`"energyShipsCollected": []` is missing and so you have to manully add
   "energyShipsCollected":["ep1","ep2","ep3"]
 }
 ```
-As you can see, `"energyShipsCollected":["ep1","ep2","ep3"]` has fixed value like ep1 ep2 ep3. All possible manully -assigned-values are listed below:
-```json
-"energyShipsCollected": ["ep1","ep2","ep3"] // player catches all energy ships
-"energyShipsCollected": ["ep1"] // player catches not all energy ships
-"energyShipsCollected": [] // empty means player catches no energy ships
-"cashShipsCollected": ["cash1","cash2","cash3"] // player catches all cash ships
-"cashShipsCollected": ["cash1"] // player catches not all cash ships
-"cashShipsCollected": [] // empty means player catches no cash ships
-```
+As you can see, `"energyShipsCollected":["ep1","ep2","ep3"]` has fixed value like ep1 ep2 ep3. All possible manully -assigned-values are listed below:  
+"energyShipsCollected": ["ep1","ep2","ep3"] // player catches all energy ships  
+"energyShipsCollected": ["ep1"] // player catches not all energy ships  
+"energyShipsCollected": [] // empty means player catches no energy ships  
+"cashShipsCollected": ["cash1","cash2","cash3"] // player catches all cash ships  
+"cashShipsCollected": ["cash1"] // player catches not all cash ships  
+"cashShipsCollected": [] // empty means player catches no cash ships  
 
  
 
