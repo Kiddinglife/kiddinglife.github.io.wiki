@@ -1,6 +1,6 @@
 ---
 layout: post
-title:  "CCIA-3-shared-data-between-threads"
+title:  "CCIA-3-1-shared-data-between-threads"
 date:   2017-03-12 10:02:02
 categories: read
 tags:  thread c++
@@ -9,7 +9,7 @@ tags:  thread c++
 * content
 {:toc}
 
-2017-03-12-ccia-3-shared-data-protection
+2017-03-12-ccia-3-1-shared-data-protection
 
 ## 3.1 Problems with sharing data between threads
 If all shared data is read-only, there’s no problem. However, if data is shared between threads, and **one or more threads** start modifying the data, there’s a lot of potential for trouble.
@@ -47,12 +47,21 @@ the application is run under the debugger, because the debugger affects the timi
 of the program, even if only slightly.
 
 ### 3.1.3 Avoid Problematic race conditions
-The simplest option is to wrap your data structure with a protection mechanism, to ensure that only the thread actually performing a modification can see the intermediate states where the invariants are broken. From the point of view of other threads accessing that data structure,such modifications either haven’t started or have completed.
+ -  The simplest option is to wrap your data structure with a protection mechanism, to ensure that only the thread actually performing a modification can see the intermediate states where the invariants are broken. From the point of view of other threads accessing that data structure,such modifications either haven’t started or have completed.
 
-Another option is to modify the design of your data structure and its invariants so
+ - Another option is to modify the design of your data structure and its invariants so
 that modifications are done as a series of indivisible changes, each of which preserves
-the invariants. This is generally referred to as lock-free programming and is difficult to get
+the invariants. This is generally referred to as **lock-free** programming and is difficult to get
 right.
+
+ - Another way of dealing with race conditions is to handle the updates to the data
+structure as a transaction, just as updates to a database are done within a transaction.
+The required series of data modifications and reads is stored in a transaction log and
+then committed in a single step.
+
+The most basic mechanism for protecting shared data provided by the C++ Standard is the mutex, so we’ll look at that in my next blog. See you then!
+
+
 
 
 
