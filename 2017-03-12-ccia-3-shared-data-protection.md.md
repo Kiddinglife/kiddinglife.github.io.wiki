@@ -9,6 +9,8 @@ tags:  thread c++
 * content
 {:toc}
 
+2017-03-12-ccia-3-shared-data-protection
+
 ## 3.1 Problems with sharing data between threads
 If all shared data is read-only, there’s no problem. However, if data is shared between threads, and **one or more threads** start modifying the data, there’s a lot of potential for trouble.
 
