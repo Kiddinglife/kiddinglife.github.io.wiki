@@ -129,9 +129,10 @@ const char *e;
 In this case, the pointer e can change --- it's only the value being pointed to that is read-only.
 
 ### 5.2.5 A cautionary tale of char *
-_Note that for const parameters or return types used in a function, SWIG pretty much ignores the fact that these are const_
-When strings are passed from a scripting language to a C char *, the pointer usually points to string data stored inside the interpreter. It is almost always a really bad idea to modify this data
-
+When strings are passed from a scripting language to a C char *, the pointer usually points to string data stored inside the interpreter.
+char *strcat(char *s, const char *t)
+```
+your application will perhaps crashes with a segmentation fault or other memory related problem. This is because s refers to some internal data in the target language---data that you shouldn't be touching.
 
 
 
